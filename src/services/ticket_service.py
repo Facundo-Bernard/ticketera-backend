@@ -5,6 +5,7 @@ from beanie import PydanticObjectId
 from pymongo import ReturnDocument
 from ..repositories.ticket_repository import TicketRepository
 from ..modules.comments.repository import CommentRepository
+from ..modules.columns.service import ColumnService
 from ..schemas.ticket_schema import TicketCreate, TicketUpdate, TicketResponse, TicketPagedResponse
 from ..models.ticket_model import Ticket
 from ..core.exceptions import NotFoundException
@@ -18,10 +19,12 @@ class TicketService:
         repository: TicketRepository = Depends(),
         rate_limit_service: RateLimitService = Depends(),
         comment_repository: CommentRepository = Depends(),
+        column_service: ColumnService = Depends(),
     ):
         self.repository = repository
         self.rate_limit_service = rate_limit_service
         self.comment_repository = comment_repository
+        self.column_service = column_service
 
     async def _generate_next_identifier(self) -> str:
         """
@@ -121,6 +124,10 @@ class TicketService:
         # 3. Validar Rate Limit y Cooldown por Correo ANTES de subir archivos a GridFS
         await self.rate_limit_service.validate_ticket_creation(ticket_in.correo)
 
+        # 3b. Validar que la columna destino exista en board_columns
+        target_col = ticket_in.columna or 1
+        await self.column_service.ensure_column_exists(target_col)
+
         # 4. Sanitización básica de inputs de texto (prevenir XSS)
         if ticket_in.titulo:
             ticket_in.titulo = ticket_in.titulo.replace("<", "&lt;").replace(">", "&gt;").strip()
@@ -194,6 +201,9 @@ class TicketService:
         return ticket
 
     async def update_ticket(self, id: PydanticObjectId, ticket_in: TicketUpdate) -> Ticket:
+        if ticket_in.columna is not None:
+            await self.column_service.ensure_column_exists(ticket_in.columna)
+
         ticket = await self.repository.update(id, ticket_in)
         if not ticket:
             raise NotFoundException(f"Ticket con id {id} no encontrado")

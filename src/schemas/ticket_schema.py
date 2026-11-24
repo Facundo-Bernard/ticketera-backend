@@ -12,7 +12,7 @@ class TicketCreate(BaseModel):
     prioridad: Optional[PrioridadEnum] = Field(default=PrioridadEnum.MEDIA, description="Prioridad del ticket")
     asignar: List[str] = Field(default_factory=list, description="Lista de usuarios o técnicos asignados")
     imagenes: Optional[List[str]] = Field(default_factory=list, description="Lista opcional de IDs o URLs de imagenes")
-    columna: Optional[int] = Field(default=1, ge=1, le=4, description="ID numerico de la columna")
+    columna: Optional[int] = Field(default=1, ge=1, description="ID numerico de la columna")
     frecuencia: Optional[Frecuencia] = Field(default=None, description="Frecuencia periodica si aplica")
 
     @field_validator("asignar", mode="before")
@@ -29,7 +29,7 @@ class TicketUpdate(BaseModel):
     estado: Optional[EstadoEnum] = None
     asignar: Optional[List[str]] = None
     imagenes: Optional[List[str]] = None
-    columna: Optional[int] = Field(None, ge=1, le=4, description="ID numerico de la columna")
+    columna: Optional[int] = Field(None, ge=1, description="ID numerico de la columna")
     leido: Optional[bool] = Field(None, description="Marcar como leido o no leido")
     frecuencia: Optional[Frecuencia] = Field(None, description="Actualizar frecuencia periodica")
 
@@ -45,7 +45,7 @@ class TicketFilter(BaseModel):
     estado: Optional[EstadoEnum] = None
     prioridad: Optional[PrioridadEnum] = None
     asignar: Optional[str] = None
-    columna: Optional[int] = Field(None, ge=1, le=4, description="Filtrar por columna")
+    columna: Optional[int] = Field(None, ge=1, description="Filtrar por columna")
     leido: Optional[bool] = Field(None, description="Filtrar por leido (true/false)")
     q: Optional[str] = Field(None, description="Busqueda libre por titulo o descripcion")
 

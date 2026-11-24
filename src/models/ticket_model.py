@@ -70,7 +70,7 @@ class Ticket(Document):
     correo: EmailStr
     prioridad: PrioridadEnum = Field(default=PrioridadEnum.MEDIA)
     estado: EstadoEnum = Field(default=EstadoEnum.ABIERTO)
-    columna: int = Field(default=1, ge=1, le=4, description="ID numérico de la columna (1: Ticket, 2: Hitos, 3: Tareas, 4: Tareas periódicas)")
+    columna: int = Field(default=1, ge=1, description="ID numérico de la columna del tablero")
     leido: bool = Field(default=False, description="Indica si el ticket ya fue abierto/leído por el equipo")
     frecuencia: Optional[Frecuencia] = Field(default=None, description="Frecuencia periódica de repetición si aplica")
 

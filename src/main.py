@@ -11,17 +11,31 @@ from .modules.candidatos.model import Candidato
 from .modules.auth import User, seed_default_admin
 from .modules.notifications import PushSubscription
 from .modules.requester import RequesterAccessCode
+from .modules.columns import BoardColumn, seed_default_columns
+from .modules.reminders import Holiday, Reminder, reminder_scheduler
 from .controllers import api, health_controller
 from .core.exceptions import NotFoundException, BadRequestException, UnauthorizedException, ForbiddenException
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    await init_db([Ticket, CommentBucket, Candidato, User, PushSubscription, RequesterAccessCode])
+    await init_db([
+        Ticket,
+        CommentBucket,
+        Candidato,
+        User,
+        PushSubscription,
+        RequesterAccessCode,
+        BoardColumn,
+        Holiday,
+        Reminder,
+    ])
+    await seed_default_columns()
     await seed_default_admin()
+    reminder_scheduler.start()
     yield
     # Shutdown
-    pass
+    await reminder_scheduler.stop()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
