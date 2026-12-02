@@ -7,7 +7,7 @@ from starlette.testclient import TestClient
 from src.main import app
 from src.modules.reminders.model import Reminder, ReminderRule
 from src.modules.reminders.schedule_utils import AR_TZ, compute_next_schedule
-from tests.conftest import login_admin_headers
+from tests.conftest import create_operator_headers, login_admin_headers
 
 
 @pytest.fixture(scope="module")
@@ -17,28 +17,7 @@ def client():
 
 
 def _create_operator_headers(client: TestClient) -> dict[str, str]:
-    uid = uuid.uuid4().hex[:6]
-    email = f"rem_op_{uid}@coopya.com"
-    admin_headers = login_admin_headers(client)
-    res = client.post(
-        "/api/v1/auth/users",
-        headers=admin_headers,
-        json={
-            "email": email,
-            "nombre": "Operador Recordatorios",
-            "password": "OperatorPassword123!",
-            "rol": "operador",
-        },
-    )
-    assert res.status_code == 201, res.text
-    login_res = client.post(
-        "/api/v1/auth/login",
-        json={"email": email, "password": "OperatorPassword123!"},
-    )
-    assert login_res.status_code == 200, login_res.text
-    token = login_res.json()["access_token"]
-    client.cookies.clear()
-    return {"Authorization": f"Bearer {token}"}
+    return create_operator_headers(client, prefix="rem_op")
 
 
 def test_schedule_utils_business_day_holidays_and_intraday_repeat():
@@ -179,3 +158,118 @@ def test_reminders_and_holidays_end_to_end(client: TestClient, silence_push_noti
     assert client.delete(f"/api/v1/reminders/{rem_id}", headers=op_headers).status_code == 204
     assert client.delete(f"/api/v1/reminders/{due_id}", headers=op_headers).status_code == 204
     assert client.delete(f"/api/v1/holidays/{holiday_id}", headers=op_headers).status_code == 204
+
+
+def test_reminder_categories_rbac_crud_and_delete_guard(client: TestClient):
+    admin_headers = login_admin_headers(client)
+    op_headers = _create_operator_headers(client)
+    # Operador no puede crear categorías
+    forbidden_res = client.post(
+        "/api/v1/reminder-categories/",
+        headers=op_headers,
+        json={"nombre": "No permitido", "color": "#2563eb"},
+    )
+    assert forbidden_res.status_code == 403
+
+    # Admin crea dos categorías
+    cat1_res = client.post(
+        "/api/v1/reminder-categories/",
+        headers=admin_headers,
+        json={"nombre": "Impuestos", "color": "#dc2626"},
+    )
+    assert cat1_res.status_code == 201, cat1_res.text
+    cat1 = cat1_res.json()
+    assert cat1["nombre"] == "Impuestos"
+    assert cat1["visible"] is True
+    assert cat1["reminder_count"] == 0
+
+    cat2_res = client.post(
+        "/api/v1/reminder-categories/",
+        headers=admin_headers,
+        json={"nombre": "Servidores", "color": "#0891b2"},
+    )
+    assert cat2_res.status_code == 201, cat2_res.text
+    cat2 = cat2_res.json()
+
+    # Operador puede listarlas
+    list_res = client.get("/api/v1/reminder-categories/", headers=op_headers)
+    assert list_res.status_code == 200
+    assert [c["id"] for c in list_res.json()] == [cat1["id"], cat2["id"]]
+
+    # Operador no puede reordenar ni editar ni borrar
+    assert (
+        client.patch(
+            "/api/v1/reminder-categories/reorder",
+            headers=op_headers,
+            json={"category_ids": [cat2["id"], cat1["id"]]},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/v1/reminder-categories/{cat1['id']}",
+            headers=op_headers,
+            json={"visible": False},
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/v1/reminder-categories/{cat1['id']}", headers=op_headers).status_code == 403
+
+    # Admin reordena
+    reorder_res = client.patch(
+        "/api/v1/reminder-categories/reorder",
+        headers=admin_headers,
+        json={"category_ids": [cat2["id"], cat1["id"]]},
+    )
+    assert reorder_res.status_code == 200
+    assert [c["id"] for c in reorder_res.json()] == [cat2["id"], cat1["id"]]
+
+    # Crear recordatorio asociado a cat1
+    rem_res = client.post(
+        "/api/v1/reminders/",
+        headers=op_headers,
+        json={
+            "titulo": "Presentar DDJJ",
+            "descripcion": "Categorizado",
+            "categoria_id": cat1["id"],
+            "horario_inicio": "10:00",
+            "regla": {"tipo": "mensual_dia", "dia_mes": 25, "dias_aviso_previo": [0]},
+        },
+    )
+    assert rem_res.status_code == 201, rem_res.text
+    rem = rem_res.json()
+    assert rem["categoria_id"] == cat1["id"]
+
+    # El conteo de cat1 debe ser 1
+    list_after = client.get("/api/v1/reminder-categories/", headers=op_headers).json()
+    counts = {c["id"]: c["reminder_count"] for c in list_after}
+    assert counts[cat1["id"]] == 1
+    assert counts[cat2["id"]] == 0
+
+    # Borrar categoría con recordatorio asociado queda bloqueado (409 Conflict)
+    blocked_del = client.delete(f"/api/v1/reminder-categories/{cat1['id']}", headers=admin_headers)
+    assert blocked_del.status_code == 409
+
+    # En su lugar se puede ocultar
+    hide_res = client.patch(
+        f"/api/v1/reminder-categories/{cat1['id']}",
+        headers=admin_headers,
+        json={"visible": False, "nombre": "Impuestos Mensuales"},
+    )
+    assert hide_res.status_code == 200
+    assert hide_res.json()["visible"] is False
+    assert hide_res.json()["nombre"] == "Impuestos Mensuales"
+    assert hide_res.json()["reminder_count"] == 1
+
+    # Quitar la categoría del recordatorio y verificar que permite borrar luego
+    unassign_res = client.patch(
+        f"/api/v1/reminders/{rem['id']}",
+        headers=op_headers,
+        json={"categoria_id": None},
+    )
+    assert unassign_res.status_code == 200
+    assert unassign_res.json()["categoria_id"] is None
+
+    assert client.delete(f"/api/v1/reminder-categories/{cat1['id']}", headers=admin_headers).status_code == 204
+    assert client.delete(f"/api/v1/reminder-categories/{cat2['id']}", headers=admin_headers).status_code == 204
+    assert client.delete(f"/api/v1/reminders/{rem['id']}", headers=op_headers).status_code == 204

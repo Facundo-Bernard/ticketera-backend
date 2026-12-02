@@ -13,8 +13,15 @@ from ...services.gridfs_service import GridFSService
 from ...core.exceptions import BadRequestException
 from ...core.sse_manager import sse_manager
 from ...core.ticket_lock_manager import ticket_lock_manager
-from ...modules.auth import get_current_user, get_current_admin, User
+from ...modules.auth import get_current_user, get_current_admin, require_tickets_access, User
 from ...modules.requester.security import append_ticket_to_requester_cookie, extract_requester_context
+
+REMINDER_SSE_EVENTS = frozenset({
+    "recordatorio_disparado",
+    "recordatorios_actualizados",
+    "categorias_recordatorios_actualizadas",
+    "plantillas_recordatorios_actualizadas",
+})
 
 class LockRequest(BaseModel):
     usuario: str = Field(..., min_length=1, description="Nombre o correo del operador que solicita el bloqueo")
@@ -30,7 +37,7 @@ async def create_ticket(
     response: Response,
     titulo: str = Form(..., min_length=3, max_length=150, description="Título del problema"),
     descripcion: str = Form(..., description="Descripción detallada"),
-    correo: EmailStr = Form(..., description="Correo del solicitante"),
+    correo: Optional[EmailStr] = Form(default=None, description="Correo del solicitante (opcional si inició sesión con CoopYa)"),
     prioridad: PrioridadEnum = Form(PrioridadEnum.MEDIA, description="Prioridad del ticket"),
     asignar: Optional[List[str]] = Form(default=None, description="Técnicos asignados (uno o varios valores, JSON array o separados por coma)"),
     columna: Optional[int] = Form(1, description="Columna del ticket (1: Ticket, 2: Hitos, 3: Tareas, 4: Tareas periódicas)"),
@@ -66,10 +73,17 @@ async def create_ticket(
         and not request.headers.get("authorization")
     )
     requester_ctx = extract_requester_context(request)
-    if (is_anonymous_caller or registrar_seguimiento) and requester_ctx.email and str(correo).strip().lower() != requester_ctx.email:
+    if requester_ctx.coopya_username:
+        ticket_in.coopya_username = requester_ctx.coopya_username
+        if not ticket_in.correo and requester_ctx.email:
+            ticket_in.correo = requester_ctx.email
+    elif (is_anonymous_caller or registrar_seguimiento) and requester_ctx.email and ticket_in.correo and str(ticket_in.correo).strip().lower() != requester_ctx.email:
         raise BadRequestException(
             f"Tenés la sesión vinculada a {requester_ctx.email}. Desvinculá tu historial para enviar un ticket con otro correo."
         )
+
+    if not ticket_in.correo and not ticket_in.coopya_username:
+        raise BadRequestException("Ingresá tu email o iniciá sesión con tu cuenta de CoopYa.")
 
     # Filtrar solo archivos válidos con nombre
     valid_files = [f for f in files if getattr(f, "filename", None)]
@@ -115,16 +129,17 @@ async def ticket_stream(
             # Confirmación inicial inmediata para evitar buffering en proxies
             yield ": connected\n\n"
 
-            # Emitir inmediatamente al cliente recien conectado todos los bloqueos activos
-            active_locks = ticket_lock_manager.get_active_locks()
-            for t_id, lock in active_locks.items():
-                expira_segundos = max(0, int((lock.expira_en - datetime.now(timezone.utc)).total_seconds()))
-                payload = {
-                    "ticket_id": str(t_id),
-                    "usuario": lock.usuario,
-                    "expira_en_segundos": expira_segundos
-                }
-                yield f"event: ticket_bloqueado\ndata: {json.dumps(payload)}\n\n"
+            # Emitir inmediatamente al cliente recien conectado todos los bloqueos activos (solo si accede a Tickets)
+            if current_user.can_access_tickets:
+                active_locks = ticket_lock_manager.get_active_locks()
+                for t_id, lock in active_locks.items():
+                    expira_segundos = max(0, int((lock.expira_en - datetime.now(timezone.utc)).total_seconds()))
+                    payload = {
+                        "ticket_id": str(t_id),
+                        "usuario": lock.usuario,
+                        "expira_en_segundos": expira_segundos
+                    }
+                    yield f"event: ticket_bloqueado\ndata: {json.dumps(payload)}\n\n"
 
             while True:
                 if await request.is_disconnected():
@@ -133,6 +148,11 @@ async def ticket_stream(
                     # Esperar evento con timeout de 15 segundos para keep-alive ping
                     item = await asyncio.wait_for(queue.get(), timeout=15.0)
                     event = item.get("event", "nuevo_ticket")
+                    if event in REMINDER_SSE_EVENTS:
+                        if not current_user.can_access_reminders:
+                            continue
+                    elif not current_user.can_access_tickets:
+                        continue
                     event_id = item.get("id")
                     data_str = json.dumps(item.get("data", {}))
                     id_line = f"id: {event_id}\n" if event_id is not None else ""
@@ -167,7 +187,7 @@ async def get_tickets(
     skip: int = Query(0, ge=0, description="Registros a omitir (offset)"),
     limit: int = Query(50, ge=1, le=200, description="Limite de registros por pagina"),
     service: TicketService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     """
     Lista tickets activos con soporte completo de filtros y paginacion.
@@ -212,7 +232,7 @@ async def get_tickets(
 async def mark_ticket_as_read(
     id: PydanticObjectId,
     service: TicketService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     return await service.mark_as_read(id)
 
@@ -221,7 +241,7 @@ async def lock_ticket(
     id: PydanticObjectId,
     payload: LockRequest,
     service: TicketService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     ticket = await service.get_ticket(id)
     success, lock_info = ticket_lock_manager.acquire_lock(str(id), payload.usuario)
@@ -255,7 +275,7 @@ async def unlock_ticket(
     id: PydanticObjectId,
     payload: Optional[UnlockRequest] = None,
     service: TicketService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     usuario = payload.usuario if payload else None
     ticket_lock_manager.release_lock(str(id), usuario)
@@ -274,7 +294,7 @@ async def unlock_ticket(
 async def get_ticket_lock_status(
     id: PydanticObjectId,
     service: TicketService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     await service.get_ticket(id)
     lock = ticket_lock_manager.is_locked(str(id))
@@ -290,7 +310,7 @@ async def get_ticket_lock_status(
 async def get_ticket(
     id: PydanticObjectId,
     service: TicketService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     return await service.get_ticket(id)
 
@@ -299,7 +319,7 @@ async def update_ticket(
     id: PydanticObjectId,
     ticket_in: TicketUpdate,
     service: TicketService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     return await service.update_ticket(id, ticket_in)
 
@@ -309,7 +329,7 @@ async def upload_ticket_images(
     files: List[UploadFile] = File(..., description="Selecciona archivos permitidos (PNG, JPEG, WebP, GIF, AVIF, BMP, PDF, CSV, XLSX, TXT)"),
     ticket_service: TicketService = Depends(),
     gridfs_service: GridFSService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     file_ids = await gridfs_service.upload_files(files)
     image_urls = [f"/api/v1/files/{fid}" for fid in file_ids]

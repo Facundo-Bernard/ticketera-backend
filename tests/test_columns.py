@@ -3,7 +3,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from src.main import app
-from tests.conftest import login_admin_headers
+from tests.conftest import create_operator_headers, login_admin_headers
 
 
 @pytest.fixture(scope="module")
@@ -13,28 +13,7 @@ def client():
 
 
 def _create_operator_headers(client: TestClient) -> dict[str, str]:
-    uid = uuid.uuid4().hex[:6]
-    email = f"col_op_{uid}@coopya.com"
-    admin_headers = login_admin_headers(client)
-    res = client.post(
-        "/api/v1/auth/users",
-        headers=admin_headers,
-        json={
-            "email": email,
-            "nombre": "Operador Columnas",
-            "password": "OperatorPassword123!",
-            "rol": "operador",
-        },
-    )
-    assert res.status_code == 201, res.text
-    login_res = client.post(
-        "/api/v1/auth/login",
-        json={"email": email, "password": "OperatorPassword123!"},
-    )
-    assert login_res.status_code == 200, login_res.text
-    token = login_res.json()["access_token"]
-    client.cookies.clear()
-    return {"Authorization": f"Bearer {token}"}
+    return create_operator_headers(client, prefix="col_op")
 
 
 def test_default_columns_seed_and_rbac(client: TestClient):

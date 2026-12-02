@@ -7,7 +7,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from src.main import app
-from tests.conftest import TEST_DB_NAME, TEST_MONGO_URI, login_admin_headers
+from tests.conftest import TEST_DB_NAME, TEST_MONGO_URI, create_operator_headers, login_admin_headers
 
 
 @pytest.fixture(scope="module")
@@ -28,28 +28,7 @@ def _backdate_ticket_creation(correo: str, days_ago: int = 2) -> None:
 
 
 def _create_operator_headers(client: TestClient) -> dict[str, str]:
-    uid = uuid.uuid4().hex[:6]
-    email = f"op_{uid}@coopya.com"
-    headers = login_admin_headers(client)
-    res = client.post(
-        "/api/v1/auth/users",
-        headers=headers,
-        json={
-            "email": email,
-            "nombre": "Operador Pruebas",
-            "password": "OperatorPassword123!",
-            "rol": "operador",
-        },
-    )
-    assert res.status_code == 201, res.text
-    login_res = client.post(
-        "/api/v1/auth/login",
-        json={"email": email, "password": "OperatorPassword123!"},
-    )
-    assert login_res.status_code == 200, login_res.text
-    token = login_res.json()["access_token"]
-    client.cookies.clear()
-    return {"Authorization": f"Bearer {token}"}
+    return create_operator_headers(client, prefix="req_op")
 
 
 def test_local_tracking_isolation_and_minimal_dto(client: TestClient):
@@ -268,3 +247,51 @@ def test_operator_generate_revoke_and_bruteforce_lockout(client: TestClient):
         json={"correo": user_email, "codigo": code2["codigo"]},
     )
     assert revoked_verify.status_code == 400
+
+
+def test_requester_coopya_central_login_and_ticket_creation(client: TestClient):
+    """Un usuario de CoopYa sin permisos de operador puede iniciar sesión en el portal, crear ticket sin mail y ver su historial."""
+    client.cookies.clear()
+
+    # Credenciales inválidas -> 401
+    bad_res = client.post(
+        "/api/v1/requester/login-coopya",
+        json={"usuario": "sinpermisos", "password": "wrong"},
+    )
+    assert bad_res.status_code == 401
+
+    # Usuario 'sinpermisos' (sin mail y sin rol de operador en Ticketera) sí puede loguearse en el portal
+    ok_res = client.post(
+        "/api/v1/requester/login-coopya",
+        json={"usuario": "sinpermisos", "password": "CoopyaPass123!"},
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    session_data = ok_res.json()
+    assert session_data["linked_coopya_username"] == "sinpermisos"
+
+    # Crear ticket sin enviar correo electrónico -> queda vinculado por coopya_username
+    create_res = client.post(
+        "/api/v1/tickets/",
+        data={
+            "titulo": "Problema acceso CoopYa sin correo",
+            "descripcion": "Creado desde portal autenticado con cuenta central",
+        },
+    )
+    assert create_res.status_code == 201, create_res.text
+    ticket = create_res.json()
+    assert ticket["coopya_username"] == "sinpermisos"
+    assert ticket["correo"] is None
+
+    # En otro navegador (limpiando cookies y volviendo a loguearse con CoopYa), debe ver ese ticket en Mis Solicitudes
+    client.cookies.clear()
+    relogin = client.post(
+        "/api/v1/requester/login-coopya",
+        json={"usuario": "sinpermisos", "password": "CoopyaPass123!"},
+    )
+    assert relogin.status_code == 200
+    assert any(item["id"] == ticket["id"] for item in relogin.json()["items"])
+
+    # Limpieza (admin elimina el ticket)
+    admin_headers = login_admin_headers(client)
+    assert client.delete(f"/api/v1/tickets/{ticket['id']}", headers=admin_headers).status_code == 204
+    client.cookies.clear()

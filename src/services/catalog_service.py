@@ -45,7 +45,7 @@ class CatalogService:
         try:
             active_users = await User.find(User.activo == True).to_list()  # noqa: E712
             for u in active_users:
-                clean_name = (u.nombre or "").strip()
+                clean_name = (u.nombre or u.coopya_username or "").strip()
                 if not clean_name or clean_name.lower() == "administrador general":
                     continue
                 if clean_name.lower() not in seen_labels:

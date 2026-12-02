@@ -81,3 +81,21 @@ async def get_current_admin(
     if current_user.rol != "admin":
         raise ForbiddenException("Acceso restringido a administradores del sistema")
     return current_user
+
+
+async def require_tickets_access(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Valida que el usuario autenticado tenga permiso para acceder al módulo de Tickets."""
+    if not current_user.can_access_tickets:
+        raise ForbiddenException("Tu cuenta no tiene acceso al módulo de Tickets")
+    return current_user
+
+
+async def require_reminders_access(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Valida que el usuario autenticado tenga permiso para acceder al módulo de Recordatorios."""
+    if not current_user.can_access_reminders:
+        raise ForbiddenException("Tu cuenta no tiene acceso al módulo de Recordatorios")
+    return current_user

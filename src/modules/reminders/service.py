@@ -4,6 +4,7 @@ from beanie import PydanticObjectId
 from fastapi import Depends
 from ...core.exceptions import BadRequestException, NotFoundException
 from ...core.sse_manager import sse_manager
+from .category_service import ReminderCategoryService
 from .model import Holiday, Reminder
 from .repository import HolidayRepository, ReminderRepository
 from .schedule_utils import AR_TZ, compute_next_schedule
@@ -22,9 +23,11 @@ class ReminderService:
         self,
         reminder_repo: ReminderRepository = Depends(),
         holiday_repo: HolidayRepository = Depends(),
+        category_service: ReminderCategoryService = Depends(),
     ):
         self.reminder_repo = reminder_repo
         self.holiday_repo = holiday_repo
+        self.category_service = category_service
 
     async def _get_holiday_set(self) -> Set[date]:
         docs = await self.holiday_repo.get_all_ordered()
@@ -98,9 +101,11 @@ class ReminderService:
     async def create_reminder(self, data: ReminderCreate, creator_email: str) -> ReminderResponse:
         now = datetime.now(timezone.utc)
         holidays = await self._get_holiday_set()
+        resolved_categoria_id = await self.category_service.ensure_category_exists(data.categoria_id)
         doc = Reminder(
             titulo=data.titulo,
             descripcion=data.descripcion,
+            categoria_id=resolved_categoria_id,
             asignados=[a.strip() for a in data.asignados if a and a.strip()],
             estado="pendiente",
             horario_inicio=data.horario_inicio,
@@ -137,6 +142,8 @@ class ReminderService:
             doc.titulo = data.titulo.strip()
         if data.descripcion is not None:
             doc.descripcion = data.descripcion.strip()
+        if "categoria_id" in data.model_fields_set:
+            doc.categoria_id = await self.category_service.ensure_category_exists(data.categoria_id)
         if data.asignados is not None:
             doc.asignados = [a.strip() for a in data.asignados if a and a.strip()]
         if data.horario_inicio is not None:

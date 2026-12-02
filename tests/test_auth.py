@@ -4,6 +4,7 @@ from starlette.testclient import TestClient
 from src.config.settings import settings
 from src.main import app
 from src.modules.auth.security import decode_access_token
+from tests.coopya_mock import register_mock_central_user
 
 
 @pytest.fixture(scope="module")
@@ -12,70 +13,79 @@ def client():
         yield test_client
 
 
-def test_register_endpoint_is_disabled(client):
-    """Verifica que el endpoint /register se encuentre deshabilitado (404/405)."""
-    res = client.post(
+def test_register_and_manual_create_endpoints_are_disabled(client):
+    """Verifica que /register y POST /users (alta manual) estén deshabilitados."""
+    res_reg = client.post(
         "/api/v1/auth/register",
-        json={
-            "email": "test@coopya.com",
-            "password": "password123",
-            "nombre": "Test",
-            "rol": "operador",
-        },
+        json={"email": "test@coopya.com", "password": "password123", "nombre": "Test"},
     )
-    assert res.status_code in [404, 405], f"Se esperaba 404/405 pero retornó: {res.status_code}"
+    assert res_reg.status_code in [404, 405]
+
+    res_create = client.post(
+        "/api/v1/auth/users",
+        json={"email": "test@coopya.com", "password": "password123", "nombre": "Test"},
+    )
+    assert res_create.status_code in [404, 405]
 
 
 def test_auth_login_and_me_flow(client):
-    """Verifica login, cookie HttpOnly, Bearer Token y logout."""
+    """Verifica login delegado contra CoopYa Central, cookies HttpOnly, Bearer Token y logout."""
     # 1. Login con contraseña errónea -> 401
     res_bad = client.post(
         "/api/v1/auth/login",
-        json={"email": settings.MASTER_ADMIN_EMAIL, "password": "WrongPassword!"},
+        json={"usuario": "admin_test", "password": "WrongPassword!"},
     )
     assert res_bad.status_code == 401
 
-    # 2. Login con usuario inexistente -> 401
+    # 2. Login con usuario inexistente en CoopYa -> 401
     res_fake = client.post(
         "/api/v1/auth/login",
-        json={"email": "noexiste@coopya.com", "password": "admin"},
+        json={"usuario": "noexiste", "password": "admin"},
     )
     assert res_fake.status_code == 401
 
-    # 3. Login exitoso -> 200 + cookie HttpOnly
+    # 3. Usuario válido en CoopYa pero sin permisos en Ticketera -> 403 bloqueado
+    res_blocked = client.post(
+        "/api/v1/auth/login",
+        json={"usuario": "sinpermisos", "password": "CoopyaPass123!"},
+    )
+    assert res_blocked.status_code == 403
+
+    # 4. Login exitoso de bootstrap admin -> 200 + cookies HttpOnly (JWT + central token)
     res_login = client.post(
         "/api/v1/auth/login",
         json={
-            "email": settings.MASTER_ADMIN_EMAIL,
+            "usuario": "admin_test",
             "password": settings.MASTER_ADMIN_PASSWORD,
         },
     )
-    assert res_login.status_code == 200
+    assert res_login.status_code == 200, res_login.text
     token_resp = res_login.json()
     assert "access_token" in token_resp
     assert token_resp["token_type"] == "bearer"
-    assert token_resp["user"]["email"] == settings.MASTER_ADMIN_EMAIL
+    assert token_resp["user"]["coopya_username"] == "admin_test"
     assert token_resp["user"]["rol"] == "admin"
     assert "coopya_auth_token" in res_login.cookies
+    assert "coopya_central_token" in res_login.cookies
     token = token_resp["access_token"]
 
-    # 4. Consultar /me usando cookie HttpOnly o Bearer Token -> 200
+    # 5. Consultar /me usando cookie HttpOnly o Bearer Token -> 200
     res_me_cookie = client.get("/api/v1/auth/me")
     assert res_me_cookie.status_code == 200
-    assert res_me_cookie.json()["email"] == settings.MASTER_ADMIN_EMAIL
+    assert res_me_cookie.json()["coopya_username"] == "admin_test"
 
     res_me_bearer = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert res_me_bearer.status_code == 200
     assert res_me_bearer.json()["rol"] == "admin"
 
-    # 5. Logout limpia la cookie de sesión
+    # 6. Logout limpia ambas cookies
     res_logout = client.post("/api/v1/auth/logout")
     assert res_logout.status_code == 200
 
     res_no_token = client.get("/api/v1/auth/me")
     assert res_no_token.status_code in [401, 403]
 
-    # 6. Token inválido -> 401
+    # 7. Token inválido -> 401
     res_fake_token = client.get("/api/v1/auth/me", headers={"Authorization": "Bearer token_invalido_123"})
     assert res_fake_token.status_code == 401
 
@@ -85,7 +95,7 @@ def test_default_admin_user_and_token_expiration(client):
     res = client.post(
         "/api/v1/auth/login",
         json={
-            "email": settings.MASTER_ADMIN_EMAIL,
+            "usuario": "admin_test",
             "password": settings.MASTER_ADMIN_PASSWORD,
         },
     )
@@ -117,91 +127,108 @@ def test_notifications_endpoints_require_auth(client):
     assert res_test.status_code == 401
 
 
-def test_operators_crud_and_rbac_flow(client):
-    """Verifica el ABM completo de operadores, RBAC admin/operador y sincronía con asignables."""
-    from tests.conftest import login_admin_headers
-
+def test_coopya_directory_permissions_and_rbac_flow(client):
+    """Verifica consulta de padrón CoopYa Central, asignación de roles locales y sincronía con asignables."""
     client.cookies.clear()
-    # 1. Sin auth rechaza
     assert client.get("/api/v1/auth/users").status_code == 401
 
-    admin_headers = login_admin_headers(client)
-
-    # 2. Listar usuarios iniciales (incluye admin seed)
-    res_list = client.get("/api/v1/auth/users", headers=admin_headers)
-    assert res_list.status_code == 200
-    users = res_list.json()
-    assert any(u["email"] == settings.MASTER_ADMIN_EMAIL for u in users)
-
-    # 3. Crear un nuevo operador
-    op_email = "operador_abm@coopya.com"
-    res_create = client.post(
-        "/api/v1/auth/users",
-        json={
-            "email": op_email,
-            "nombre": "Laura Gomez",
-            "password": "ClaveSegura123",
-            "rol": "operador",
-        },
-        headers=admin_headers,
+    # Login con cookies para conservar coopya_central_token además del Bearer
+    login_admin = client.post(
+        "/api/v1/auth/login",
+        json={"usuario": "admin_test", "password": settings.MASTER_ADMIN_PASSWORD},
     )
-    assert res_create.status_code == 201, res_create.text
-    created = res_create.json()
+    assert login_admin.status_code == 200
+    admin_headers = {
+        "Authorization": f"Bearer {login_admin.json()['access_token']}",
+        "X-Central-Token": "mock-central-token-admin_test",
+    }
+    client.cookies.clear()
+
+    # 1. Listar usuarios desde CoopYa Central: incluye 'sinpermisos' con registrado_en_ticketera=False
+    res_list = client.get("/api/v1/auth/users", headers=admin_headers)
+    assert res_list.status_code == 200, res_list.text
+    directory = res_list.json()
+    admin_entry = next(u for u in directory if u["coopya_username"] == "admin_test")
+    assert admin_entry["registrado_en_ticketera"] is True
+    assert admin_entry["rol"] == "admin"
+
+    # 2. Registrar otro usuario en el mock central sin mail y habilitarlo en Ticketera
+    central_op = register_mock_central_user("laura_g", mail=None, password="ClaveCentral123!")
+    res_perm = client.put(
+        "/api/v1/auth/users/laura_g/permissions",
+        headers=admin_headers,
+        json={
+            "coopya_user_id": central_op.id,
+            "nombre": "Laura Gomez",
+            "email": None,
+            "rol": "operador",
+            "activo": True,
+            "acceso_tickets": True,
+            "acceso_recordatorios": False,
+        },
+    )
+    assert res_perm.status_code == 200, res_perm.text
+    created = res_perm.json()
     op_id = created["id"]
-    assert created["email"] == op_email
+    assert created["coopya_username"] == "laura_g"
+    assert created["email"] is None
     assert created["rol"] == "operador"
     assert created["activo"] is True
 
-    # 4. Verificar que aparece en /catalogs/asignables
+    # 3. Verificar que aparece en /catalogs/asignables
     res_asig = client.get("/api/v1/catalogs/asignables")
     assert res_asig.status_code == 200
     assert any(a["label"] == "Laura Gomez" for a in res_asig.json())
 
-    # 5. El operador puede loguearse pero NO acceder al ABM de usuarios (403)
+    # 4. La operadora puede loguearse con credenciales CoopYa pero NO ver padrón Admin (403)
     res_op_login = client.post(
         "/api/v1/auth/login",
-        json={"email": op_email, "password": "ClaveSegura123"},
+        json={"usuario": "laura_g", "password": "ClaveCentral123!"},
     )
     assert res_op_login.status_code == 200
-    op_token = res_op_login.json()["access_token"]
+    op_headers = {"Authorization": f"Bearer {res_op_login.json()['access_token']}"}
     client.cookies.clear()
-    op_headers = {"Authorization": f"Bearer {op_token}"}
     assert client.get("/api/v1/auth/users", headers=op_headers).status_code == 403
+    assert client.get("/api/v1/tickets/", headers=op_headers).status_code == 200
+    assert client.get("/api/v1/reminders/", headers=op_headers).status_code == 403
 
-    # 6. Admin actualiza nombre, contraseña y lo desactiva
+    # 5. Admin deshabilita a Laura -> queda bloqueada para entrar y desaparece de asignables
     res_patch = client.patch(
         f"/api/v1/auth/users/{op_id}",
-        json={"nombre": "Laura Gomez Mod", "password": "NuevaClave456", "activo": False},
+        json={"nombre": "Laura Gomez Mod", "activo": False},
         headers=admin_headers,
     )
     assert res_patch.status_code == 200
-    assert res_patch.json()["nombre"] == "Laura Gomez Mod"
     assert res_patch.json()["activo"] is False
 
-    # Operador inactivo no puede loguearse ni aparecer en asignables
-    res_inactive_login = client.post(
+    res_inactive = client.post(
         "/api/v1/auth/login",
-        json={"email": op_email, "password": "NuevaClave456"},
+        json={"usuario": "laura_g", "password": "ClaveCentral123!"},
     )
-    assert res_inactive_login.status_code == 401
+    assert res_inactive.status_code == 403
     res_asig_after = client.get("/api/v1/catalogs/asignables")
     assert all(a["label"] != "Laura Gomez Mod" for a in res_asig_after.json())
 
-    # 7. Admin no puede auto-desactivarse ni auto-eliminarse
-    master_user = next(u for u in users if u["email"] == settings.MASTER_ADMIN_EMAIL)
+    # 6. Admin no puede auto-desactivarse ni auto-revocarse
     assert (
         client.patch(
-            f"/api/v1/auth/users/{master_user['id']}",
+            f"/api/v1/auth/users/{admin_entry['local_id']}",
             json={"activo": False},
             headers=admin_headers,
         ).status_code
         == 400
     )
     assert (
-        client.delete(f"/api/v1/auth/users/{master_user['id']}", headers=admin_headers).status_code
+        client.delete(
+            f"/api/v1/auth/users/{admin_entry['local_id']}",
+            headers=admin_headers,
+        ).status_code
         == 400
     )
 
-    # 8. Admin elimina al operador creado
+    # 7. Admin revoca permisos locales de Laura -> vuelve a quedar pendiente en padrón
     assert client.delete(f"/api/v1/auth/users/{op_id}", headers=admin_headers).status_code == 204
-    assert all(u["id"] != op_id for u in client.get("/api/v1/auth/users", headers=admin_headers).json())
+    dir_after = client.get("/api/v1/auth/users", headers=admin_headers).json()
+    laura_after = next(u for u in dir_after if u["coopya_username"] == "laura_g")
+    assert laura_after["registrado_en_ticketera"] is False
+    assert laura_after["activo"] is False

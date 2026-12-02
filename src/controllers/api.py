@@ -7,6 +7,8 @@ from ..modules.notifications import notifications_router
 from ..modules.requester import requester_router
 from ..modules.columns import columns_router
 from ..modules.reminders import reminders_router
+from ..features.calendar_reminders import calendar_reminders_router
+from ..features.calendar_reminders import calendar_reminders_router
 
 router = APIRouter(prefix="/api/v1")
 
@@ -20,4 +22,6 @@ router.include_router(notifications_router)
 router.include_router(requester_router)
 router.include_router(columns_router)
 router.include_router(reminders_router)
+router.include_router(calendar_reminders_router)
+router.include_router(calendar_reminders_router)
 

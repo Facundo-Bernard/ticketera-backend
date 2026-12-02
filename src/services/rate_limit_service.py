@@ -46,29 +46,37 @@ class RateLimitService:
         timestamps.append(now)
         _ip_requests[client_ip] = timestamps
 
-    async def validate_ticket_creation(self, correo: str) -> None:
+    async def validate_ticket_creation(
+        self,
+        correo: Optional[str] = None,
+        coopya_username: Optional[str] = None,
+    ) -> None:
         """
-        Valida que el solicitante (correo):
+        Valida que el solicitante (por correo o usuario CoopYa):
         1. No esté dentro del periodo de enfriamiento / cooldown (60 seg por defecto).
         2. No supere el límite de tickets diarios permitidos (8 por defecto).
         """
-        if not correo:
+        correo_limpio = correo.strip().lower() if correo else None
+        coopya_limpio = coopya_username.strip().lower() if coopya_username else None
+
+        if not correo_limpio and not coopya_limpio:
             return
 
-        correo_limpio = correo.strip().lower()
-
-        # Los administradores en la lista blanca quedan exentos de cooldown y límite diario
         admin_emails = [admin.strip().lower() for admin in settings.ADMIN_EMAILS]
-        if correo_limpio in admin_emails:
+        bootstrap_admins = [admin.strip().lower() for admin in settings.COOPYA_BOOTSTRAP_ADMINS]
+        if (correo_limpio and correo_limpio in admin_emails) or (
+            coopya_limpio and coopya_limpio in bootstrap_admins
+        ):
             return
 
         ahora = datetime.now(timezone.utc)
         limite_24h = ahora - timedelta(hours=24)
 
+        filter_field = Ticket.correo == correo_limpio if correo_limpio else Ticket.coopya_username == coopya_limpio
+        label = correo_limpio or f"@{coopya_limpio}"
+
         # 1. Validar Cooldown Anti-Spam
-        ultimo_ticket = await Ticket.find(
-            Ticket.correo == correo_limpio
-        ).sort("-fecha_creacion").limit(1).first_or_none()
+        ultimo_ticket = await Ticket.find(filter_field).sort("-fecha_creacion").limit(1).first_or_none()
 
         if ultimo_ticket and ultimo_ticket.fecha_creacion:
             fecha_ticket = ultimo_ticket.fecha_creacion
@@ -84,11 +92,11 @@ class RateLimitService:
 
         # 2. Validar Límite Diario (últimas 24 horas)
         tickets_en_24h = await Ticket.find(
-            Ticket.correo == correo_limpio,
-            Ticket.fecha_creacion >= limite_24h
+            filter_field,
+            Ticket.fecha_creacion >= limite_24h,
         ).count()
 
         if tickets_en_24h >= self.max_daily_tickets:
             raise BadRequestException(
-                f"Has alcanzado el límite máximo diario de {self.max_daily_tickets} tickets para el correo '{correo_limpio}'."
+                f"Has alcanzado el límite máximo diario de {self.max_daily_tickets} tickets para '{label}'."
             )

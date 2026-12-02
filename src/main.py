@@ -8,11 +8,13 @@ from .config.database import init_db
 from .models.ticket_model import Ticket
 from .modules.comments.model import CommentBucket
 from .modules.candidatos.model import Candidato
-from .modules.auth import User, seed_default_admin
+from .modules.auth import User, ensure_auth_indexes
 from .modules.notifications import PushSubscription
 from .modules.requester import RequesterAccessCode
 from .modules.columns import BoardColumn, seed_default_columns
-from .modules.reminders import Holiday, Reminder, reminder_scheduler
+from .modules.reminders import Holiday, Reminder, ReminderCategory, reminder_scheduler
+from .features.calendar_reminders import ReminderTemplate
+from .features.calendar_reminders import ReminderTemplate
 from .controllers import api, health_controller
 from .core.exceptions import NotFoundException, BadRequestException, UnauthorizedException, ForbiddenException
 
@@ -29,9 +31,12 @@ async def lifespan(app: FastAPI):
         BoardColumn,
         Holiday,
         Reminder,
+        ReminderCategory,
+        ReminderTemplate,
+        ReminderTemplate,
     ])
     await seed_default_columns()
-    await seed_default_admin()
+    await ensure_auth_indexes()
     reminder_scheduler.start()
     yield
     # Shutdown

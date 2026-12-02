@@ -1,6 +1,6 @@
 from typing import List
 from fastapi import APIRouter, Depends, Response, status
-from ..auth import User, get_current_admin, get_current_user
+from ..auth import User, get_current_admin, require_tickets_access
 from .schemas import ColumnCreate, ColumnReorderInput, ColumnResponse, ColumnUpdate
 from .service import ColumnService
 
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/columns", tags=["Board Columns"])
 )
 async def list_columns(
     service: ColumnService = Depends(),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tickets_access),
 ):
     return await service.list_columns()
 

@@ -32,6 +32,22 @@ class Holiday(Document):
         ]
 
 
+class ReminderCategory(Document):
+    """Categoría configurable en acordeones para organizar recordatorios."""
+
+    nombre: Indexed(str, unique=True)
+    color: str = Field(default="#002B5E", pattern=r"^#[0-9a-fA-F]{6}$")
+    orden: int = Field(default=0, ge=0)
+    visible: bool = Field(default=True)
+    creado_en: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    class Settings:
+        name = "reminder_categories"
+        indexes = [
+            IndexModel([("orden", ASCENDING), ("nombre", ASCENDING)]),
+        ]
+
+
 class ReminderRule(BaseModel):
     tipo: ReminderType = "unico"
     fecha_unica: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -48,6 +64,7 @@ class Reminder(Document):
 
     titulo: str = Field(..., min_length=2, max_length=150)
     descripcion: str = Field(default="", max_length=2000)
+    categoria_id: Optional[str] = Field(default=None, description="ID de ReminderCategory opcional")
     asignados: List[str] = Field(default_factory=list)
     estado: ReminderStatus = "pendiente"
     horario_inicio: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -72,4 +89,5 @@ class Reminder(Document):
         indexes = [
             IndexModel([("estado", ASCENDING), ("proximo_disparo", ASCENDING)]),
             IndexModel([("alerta_activa", ASCENDING), ("estado", ASCENDING)]),
+            IndexModel([("categoria_id", ASCENDING)]),
         ]

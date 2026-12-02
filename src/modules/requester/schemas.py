@@ -37,8 +37,14 @@ class RequesterTicketResponse(BaseModel):
 
 class RequesterTicketsSessionResponse(BaseModel):
     linked_email: Optional[str] = None
+    linked_coopya_username: Optional[str] = None
     local_tickets_count: int = 0
     items: List[RequesterTicketResponse] = Field(default_factory=list)
+
+
+class RequesterCoopyaLoginInput(BaseModel):
+    usuario: str = Field(..., min_length=1, max_length=120)
+    password: str = Field(..., min_length=1)
 
 
 class RequesterRequestCodeInput(BaseModel):

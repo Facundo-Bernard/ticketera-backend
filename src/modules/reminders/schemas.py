@@ -37,9 +37,56 @@ class HolidayResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
+HEX_COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
+
+
+class ReminderCategoryCreate(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=60)
+    color: str = Field(default="#002B5E", pattern=HEX_COLOR_PATTERN)
+    visible: bool = Field(default=True)
+
+    @field_validator("nombre", mode="before")
+    @classmethod
+    def _clean_cat_nombre(cls, v: str) -> str:
+        return str(v or "").strip()
+
+
+class ReminderCategoryUpdate(BaseModel):
+    nombre: Optional[str] = Field(None, min_length=2, max_length=60)
+    color: Optional[str] = Field(None, pattern=HEX_COLOR_PATTERN)
+    visible: Optional[bool] = None
+    orden: Optional[int] = Field(None, ge=0)
+
+    @field_validator("nombre", mode="before")
+    @classmethod
+    def _clean_cat_nombre(cls, v: Optional[str]) -> Optional[str]:
+        return str(v).strip() if v is not None else None
+
+
+class ReminderCategoryReorderInput(BaseModel):
+    category_ids: List[str] = Field(..., min_length=1)
+
+
+class ReminderCategoryResponse(BaseModel):
+    id: PydanticObjectId
+    nombre: str
+    color: str
+    orden: int
+    visible: bool
+    reminder_count: int = 0
+    creado_en: datetime
+
+    @field_serializer("creado_en", when_used="json")
+    def serialize_dt(self, dt: Optional[datetime]) -> Optional[str]:
+        return _serialize_utc(dt)
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
 class ReminderCreate(BaseModel):
     titulo: str = Field(..., min_length=2, max_length=150)
     descripcion: str = Field(default="", max_length=2000)
+    categoria_id: Optional[str] = None
     asignados: List[str] = Field(default_factory=list)
     horario_inicio: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     horario_fin: Optional[str] = Field(default="18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -55,6 +102,7 @@ class ReminderCreate(BaseModel):
 class ReminderUpdate(BaseModel):
     titulo: Optional[str] = Field(None, min_length=2, max_length=150)
     descripcion: Optional[str] = Field(None, max_length=2000)
+    categoria_id: Optional[str] = None
     asignados: Optional[List[str]] = None
     estado: Optional[ReminderStatus] = None
     horario_inicio: Optional[str] = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -71,6 +119,7 @@ class ReminderResponse(BaseModel):
     id: PydanticObjectId
     titulo: str
     descripcion: str
+    categoria_id: Optional[str] = None
     asignados: List[str]
     estado: ReminderStatus
     horario_inicio: str

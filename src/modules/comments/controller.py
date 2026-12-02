@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Query, status
 from beanie import PydanticObjectId
 from .schemas import CommentCreate, CommentResponse
 from .service import CommentService
-from ..auth import get_current_user, get_current_admin, User
+from ..auth import require_tickets_access, get_current_admin, User
 
 router = APIRouter(prefix="/tickets/{ticket_id}/comments", tags=["Comentarios"])
 
@@ -20,7 +20,7 @@ async def get_comments(
     skip: int = Query(0, ge=0, description="Cantidad de comentarios a omitir"),
     limit: int = Query(10, ge=1, le=100, description="Cantidad de comentarios por lote (por defecto 10)"),
     service: CommentService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     """
     Obtiene los comentarios de un ticket utilizando el patrón Bucket con proyección $slice de MongoDB.
@@ -51,7 +51,7 @@ async def get_comments_count(
     fecha_desde: Optional[str] = Query(None, description="Filtrar conteo por fecha desde"),
     fecha_hasta: Optional[str] = Query(None, description="Filtrar conteo por fecha hasta"),
     service: CommentService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ) -> Dict[str, Any]:
     """
     Retorna la cantidad de comentarios en el bucket. Sin filtros se resuelve en O(1) leyendo el campo 'total'.
@@ -77,13 +77,13 @@ async def create_comment(
     ticket_id: PydanticObjectId,
     comment_in: CommentCreate,
     service: CommentService = Depends(),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_tickets_access)
 ):
     """
     Inserta un nuevo comentario en el bucket del ticket mediante $push atómico y emite evento SSE 'nuevo_comentario'.
     Seguridad: Se fuerza el autor a la identidad del usuario autenticado para impedir falsificación de autor.
     """
-    comment_in.autor = current_user.email or current_user.nombre or "Operador"
+    comment_in.autor = str(current_user.email or current_user.coopya_username or current_user.nombre or "Operador")
     return await service.add_comment(ticket_id, comment_in)
 
 @router.delete(

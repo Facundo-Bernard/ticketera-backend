@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # Configuración de Autenticación y JWT (Debe definirse en .env)
     MASTER_ADMIN_EMAIL: str = "admin@sistemas.com"
     MASTER_ADMIN_PASSWORD: str = ""
+    COOPYA_CENTRAL_URL: str = "https://app.coopya.com.ar"
+    COOPYA_BOOTSTRAP_ADMINS: List[str] = ["fbernard", "nmonti"]
+    COOPYA_ADMIN_USERNAME: str = ""
+    COOPYA_ADMIN_PASSWORD: str = ""
     JWT_SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 horas
@@ -58,7 +62,7 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in v_trimmed.split(",") if origin.strip()]
         return v or ["*"]
 
-    @field_validator("ADMIN_EMAILS", mode="before")
+    @field_validator("ADMIN_EMAILS", "COOPYA_BOOTSTRAP_ADMINS", mode="before")
     @classmethod
     def parse_admin_emails(cls, v: Any) -> List[str]:
         if isinstance(v, str):

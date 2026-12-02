@@ -81,21 +81,27 @@ class ReminderScheduler:
         active_users = await User.find(User.activo == True).to_list()  # noqa: E712
         by_key: dict[str, str] = {}
         for u in active_users:
-            email_clean = str(u.email).strip().lower()
-            by_key[email_clean] = email_clean
+            primary_key = u.identity_key
+            if u.email:
+                email_clean = str(u.email).strip().lower()
+                by_key[email_clean] = primary_key
+            if u.coopya_username:
+                uname_clean = u.coopya_username.strip().lower()
+                by_key[uname_clean] = primary_key
+                by_key[f"@{uname_clean}"] = primary_key
             name_clean = (u.nombre or "").strip().lower()
             if name_clean:
-                by_key[name_clean] = email_clean
-                by_key[name_clean.replace(" ", "_")] = email_clean
+                by_key[name_clean] = primary_key
+                by_key[name_clean.replace(" ", "_")] = primary_key
 
         resolved: list[str] = []
         seen: set[str] = set()
         for raw in asignados:
             key = str(raw).strip().lower()
-            email = by_key.get(key) or (key if "@" in key else None)
-            if email and email not in seen:
-                seen.add(email)
-                resolved.append(email)
+            target = by_key.get(key) or (key if "@" in key else None)
+            if target and target not in seen:
+                seen.add(target)
+                resolved.append(target)
         return resolved
 
     async def _dispatch_notifications(self, reminder: Reminder, is_pre_notice: bool) -> None:

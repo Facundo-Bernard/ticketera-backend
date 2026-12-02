@@ -17,7 +17,7 @@ async def subscribe(
     target_email = (
         body.usuario_email
         if current_user.rol == "admin" and body.usuario_email
-        else current_user.email
+        else current_user.identity_key
     )
     sub = await NotificationService.subscribe(
         endpoint=body.endpoint,
@@ -49,7 +49,7 @@ async def test_notification(
     target_email = (
         body.usuario_email
         if current_user.rol == "admin"
-        else current_user.email
+        else current_user.identity_key
     )
     sent = await NotificationService.broadcast(payload, target_email=target_email)
     return {"status": "ok", "sent_to_devices": sent}

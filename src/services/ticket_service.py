@@ -95,7 +95,10 @@ class TicketService:
 
     async def create_ticket(self, ticket_in: TicketCreate) -> Ticket:
         # Validar Rate Limit y Cooldown
-        await self.rate_limit_service.validate_ticket_creation(ticket_in.correo)
+        await self.rate_limit_service.validate_ticket_creation(
+            correo=ticket_in.correo,
+            coopya_username=ticket_in.coopya_username,
+        )
 
         identificador = await self._generate_next_identifier()
         
@@ -121,8 +124,11 @@ class TicketService:
         if client_ip:
             self.rate_limit_service.validate_ip_rate_limit(client_ip)
 
-        # 3. Validar Rate Limit y Cooldown por Correo ANTES de subir archivos a GridFS
-        await self.rate_limit_service.validate_ticket_creation(ticket_in.correo)
+        # 3. Validar Rate Limit y Cooldown por Correo / Usuario CoopYa ANTES de subir archivos a GridFS
+        await self.rate_limit_service.validate_ticket_creation(
+            correo=ticket_in.correo,
+            coopya_username=ticket_in.coopya_username,
+        )
 
         # 3b. Validar que la columna destino exista en board_columns
         target_col = ticket_in.columna or 1
@@ -164,9 +170,14 @@ class TicketService:
                 ticket_resp = TicketResponse.model_validate(saved_ticket)
                 await sse_manager.broadcast("nuevo_ticket", ticket_resp.model_dump(mode="json"))
                 from ..modules.notifications import NotificationService
+                requester_label = (
+                    str(saved_ticket.correo)
+                    if saved_ticket.correo
+                    else (f"@{saved_ticket.coopya_username}" if saved_ticket.coopya_username else "Usuario")
+                )
                 await NotificationService.broadcast({
                     "title": f"🎫 Nuevo Ticket: {saved_ticket.identificador or f'TK-{saved_ticket.id}'}",
-                    "body": f"{saved_ticket.titulo}\nSolicitado por: {saved_ticket.correo or saved_ticket.creado_por or 'Usuario'}",
+                    "body": f"{saved_ticket.titulo}\nSolicitado por: {requester_label}",
                     "url": "/"
                 })
             except Exception:

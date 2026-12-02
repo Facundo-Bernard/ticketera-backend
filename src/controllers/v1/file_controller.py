@@ -1,7 +1,7 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
-from ...core.exceptions import UnauthorizedException
+from ...core.exceptions import ForbiddenException, UnauthorizedException
 from ...services.gridfs_service import GridFSService
 from ...modules.auth import get_optional_current_user, User
 from ...modules.requester.security import extract_requester_context
@@ -17,6 +17,8 @@ async def _ensure_file_access(
     requester_service: RequesterService,
 ) -> None:
     if current_user is not None:
+        if not current_user.can_access_tickets:
+            raise ForbiddenException("Tu cuenta no tiene acceso a archivos de Tickets")
         return
 
     ctx = extract_requester_context(request)

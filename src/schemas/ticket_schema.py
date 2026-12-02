@@ -8,7 +8,8 @@ from ..models.ticket_model import PrioridadEnum, EstadoEnum, Frecuencia, normali
 class TicketCreate(BaseModel):
     titulo: str = Field(..., min_length=3, max_length=150, description="Titulo conciso del ticket")
     descripcion: str = Field(..., description="Descripcion detallada del problema")
-    correo: EmailStr = Field(..., description="Correo de contacto del solicitante")
+    correo: Optional[EmailStr] = Field(default=None, description="Correo de contacto del solicitante")
+    coopya_username: Optional[str] = Field(default=None, description="Usuario de CoopYa Central del solicitante")
     prioridad: Optional[PrioridadEnum] = Field(default=PrioridadEnum.MEDIA, description="Prioridad del ticket")
     asignar: List[str] = Field(default_factory=list, description="Lista de usuarios o técnicos asignados")
     imagenes: Optional[List[str]] = Field(default_factory=list, description="Lista opcional de IDs o URLs de imagenes")
@@ -25,6 +26,7 @@ class TicketUpdate(BaseModel):
     titulo: Optional[str] = Field(None, min_length=3, max_length=150)
     descripcion: Optional[str] = None
     correo: Optional[EmailStr] = None
+    coopya_username: Optional[str] = None
     prioridad: Optional[PrioridadEnum] = None
     estado: Optional[EstadoEnum] = None
     asignar: Optional[List[str]] = None
@@ -55,7 +57,8 @@ class TicketResponse(BaseModel):
     identificador: str
     titulo: str
     descripcion: str
-    correo: EmailStr
+    correo: Optional[EmailStr] = None
+    coopya_username: Optional[str] = None
     prioridad: PrioridadEnum
     estado: EstadoEnum
     asignar: List[str] = Field(default_factory=list)

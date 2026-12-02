@@ -67,7 +67,8 @@ class Ticket(Document):
     fecha_creacion: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     fecha_edicion: Optional[datetime] = Field(default=None)
     identificador: Indexed(str, unique=True, sparse=True)
-    correo: EmailStr
+    correo: Optional[EmailStr] = Field(default=None)
+    coopya_username: Optional[str] = Field(default=None, description="Usuario de CoopYa Central que creó el ticket")
     prioridad: PrioridadEnum = Field(default=PrioridadEnum.MEDIA)
     estado: EstadoEnum = Field(default=EstadoEnum.ABIERTO)
     columna: int = Field(default=1, ge=1, description="ID numérico de la columna del tablero")

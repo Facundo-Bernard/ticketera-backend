@@ -32,12 +32,22 @@ def _generate_six_digit_code() -> str:
 
 
 def _build_requester_ticket_filter(ctx: RequesterContext) -> Optional[Dict[str, Any]]:
-    # Si hay una cuenta vinculada por código temporal, mostrar estrictamente el historial de ese correo
-    # para que todos los dispositivos/navegadores vinculados vean exactamente los mismos tickets.
+    # Si hay sesión vinculada por CoopYa Central o por código temporal de correo,
+    # mostrar todo el historial asociado a esa cuenta (coopya_username y/o correo).
+    clauses: List[Dict[str, Any]] = []
+    if ctx.coopya_username:
+        clauses.append(
+            {"coopya_username": {"$regex": f"^{re.escape(ctx.coopya_username.strip())}$", "$options": "i"}}
+        )
     if ctx.email:
-        return {
-            "correo": {"$regex": f"^{re.escape(ctx.email.strip())}$", "$options": "i"}
-        }
+        clauses.append(
+            {"correo": {"$regex": f"^{re.escape(ctx.email.strip())}$", "$options": "i"}}
+        )
+
+    if len(clauses) == 1:
+        return clauses[0]
+    if len(clauses) > 1:
+        return {"$or": clauses}
 
     valid_object_ids: List[PydanticObjectId] = []
     for raw_id in ctx.local_ticket_ids:
