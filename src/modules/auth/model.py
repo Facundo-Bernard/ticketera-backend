@@ -32,6 +32,8 @@ class User(Document):
     activo: bool = Field(default=True, description="Indica si el usuario tiene acceso al panel de Ticketera")
     acceso_tickets: bool = Field(default=True, description="Permite acceder al módulo de Tickets")
     acceso_recordatorios: bool = Field(default=True, description="Permite acceder al módulo de Recordatorios y Calendario")
+    asignable_tickets: bool = Field(default=True, description="Permite que el operador aparezca como asignable en Tickets")
+    asignable_recordatorios: bool = Field(default=True, description="Permite que el operador aparezca como asignable en Recordatorios y Calendario")
     fechaCreacion: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     ultimoLogin: Optional[datetime] = None
 

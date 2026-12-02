@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends
-from typing import List
+from fastapi import APIRouter, Depends, Query
+from typing import List, Literal, Optional
 from ...schemas.catalog_schema import OptionItem
 from ...services.catalog_service import CatalogService
 
@@ -14,5 +14,11 @@ def get_prioridades(service: CatalogService = Depends()):
     return service.get_prioridades()
 
 @router.get("/asignables", response_model=List[OptionItem], summary="Obtener lista de técnicos/usuarios asignables")
-async def get_asignables(service: CatalogService = Depends()):
-    return await service.get_asignables()
+async def get_asignables(
+    modulo: Optional[Literal["tickets", "recordatorios"]] = Query(
+        default=None,
+        description="Filtrar asignables por módulo ('tickets' o 'recordatorios')",
+    ),
+    service: CatalogService = Depends(),
+):
+    return await service.get_asignables(modulo=modulo)

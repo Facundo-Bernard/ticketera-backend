@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 from ..schemas.catalog_schema import OptionItem
 from ..models.ticket_model import PrioridadEnum, EstadoEnum
 from ..modules.auth.model import User
@@ -37,23 +37,41 @@ class CatalogService:
             for p in PrioridadEnum
         ]
 
-    async def get_asignables(self) -> List[OptionItem]:
-        """Devuelve técnicos asignables combinando usuarios activos de MongoDB y los por defecto."""
-        result: List[OptionItem] = list(DEFAULT_ASIGNABLES)
-        seen_labels = {item.label.strip().lower() for item in result}
-
+    async def get_asignables(self, modulo: Optional[str] = None) -> List[OptionItem]:
+        """Devuelve técnicos/operadores asignables filtrados opcionalmente por módulo."""
         try:
-            active_users = await User.find(User.activo == True).to_list()  # noqa: E712
-            for u in active_users:
-                clean_name = (u.nombre or u.coopya_username or "").strip()
-                if not clean_name or clean_name.lower() == "administrador general":
-                    continue
-                if clean_name.lower() not in seen_labels:
-                    seen_labels.add(clean_name.lower())
-                    slug = clean_name.lower().replace(" ", "_")
-                    result.append(OptionItem(value=slug, label=clean_name))
+            all_users = await User.find_all().to_list()
         except Exception as exc:
             logger.warning(f"No se pudieron consultar usuarios asignables desde MongoDB: {exc}")
+            return list(DEFAULT_ASIGNABLES)
+
+        def is_user_assignable(u: User) -> bool:
+            if not u.activo:
+                return False
+            if modulo == "tickets":
+                return bool(getattr(u, "asignable_tickets", True))
+            if modulo == "recordatorios":
+                return bool(getattr(u, "asignable_recordatorios", True))
+            return bool(getattr(u, "asignable_tickets", True)) or bool(
+                getattr(u, "asignable_recordatorios", True)
+            )
+
+        if not all_users:
+            return list(DEFAULT_ASIGNABLES)
+
+        result: List[OptionItem] = []
+        seen_labels = set()
+
+        for u in all_users:
+            if not is_user_assignable(u):
+                continue
+            clean_name = (u.nombre or u.coopya_username or "").strip()
+            if not clean_name or clean_name.lower() == "administrador general":
+                continue
+            if clean_name.lower() not in seen_labels:
+                seen_labels.add(clean_name.lower())
+                slug = clean_name.lower().replace(" ", "_")
+                result.append(OptionItem(value=slug, label=clean_name))
 
         return result
 

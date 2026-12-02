@@ -228,6 +228,8 @@ class AuthService:
                         activo=local.activo,
                         acceso_tickets=True if is_admin else bool(local.acceso_tickets),
                         acceso_recordatorios=True if is_admin else bool(local.acceso_recordatorios),
+                        asignable_tickets=bool(getattr(local, "asignable_tickets", True)),
+                        asignable_recordatorios=bool(getattr(local, "asignable_recordatorios", True)),
                         registrado_en_ticketera=True,
                     )
                 )
@@ -246,6 +248,8 @@ class AuthService:
                         activo=False,
                         acceso_tickets=False,
                         acceso_recordatorios=False,
+                        asignable_tickets=False,
+                        asignable_recordatorios=False,
                         registrado_en_ticketera=False,
                     )
                 )
@@ -308,6 +312,8 @@ class AuthService:
             user.activo = data.activo
             user.acceso_tickets = acceso_tickets
             user.acceso_recordatorios = acceso_recordatorios
+            user.asignable_tickets = bool(data.asignable_tickets)
+            user.asignable_recordatorios = bool(data.asignable_recordatorios)
             await user.save()
             return user
 
@@ -325,6 +331,8 @@ class AuthService:
             activo=data.activo,
             acceso_tickets=acceso_tickets,
             acceso_recordatorios=acceso_recordatorios,
+            asignable_tickets=bool(data.asignable_tickets),
+            asignable_recordatorios=bool(data.asignable_recordatorios),
         )
         return await new_user.insert()
 
@@ -374,6 +382,12 @@ class AuthService:
 
         if data.acceso_recordatorios is not None:
             user.acceso_recordatorios = bool(data.acceso_recordatorios)
+
+        if data.asignable_tickets is not None:
+            user.asignable_tickets = bool(data.asignable_tickets)
+
+        if data.asignable_recordatorios is not None:
+            user.asignable_recordatorios = bool(data.asignable_recordatorios)
 
         if user.rol == "admin":
             user.acceso_tickets = True

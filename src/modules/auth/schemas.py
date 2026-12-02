@@ -15,6 +15,8 @@ class UserUpdate(BaseModel):
     activo: Optional[bool] = None
     acceso_tickets: Optional[bool] = None
     acceso_recordatorios: Optional[bool] = None
+    asignable_tickets: Optional[bool] = None
+    asignable_recordatorios: Optional[bool] = None
 
 
 class UserPermissionsUpsert(BaseModel):
@@ -29,6 +31,8 @@ class UserPermissionsUpsert(BaseModel):
     activo: bool = True
     acceso_tickets: bool = True
     acceso_recordatorios: bool = True
+    asignable_tickets: bool = True
+    asignable_recordatorios: bool = True
 
 
 class UserLogin(BaseModel):
@@ -63,6 +67,8 @@ class UserResponse(BaseModel):
     activo: bool
     acceso_tickets: bool = True
     acceso_recordatorios: bool = True
+    asignable_tickets: bool = True
+    asignable_recordatorios: bool = True
     fechaCreacion: datetime
     ultimoLogin: Optional[datetime] = None
 
@@ -97,6 +103,8 @@ class CentralDirectoryUserResponse(BaseModel):
     activo: bool = False
     acceso_tickets: bool = False
     acceso_recordatorios: bool = False
+    asignable_tickets: bool = False
+    asignable_recordatorios: bool = False
     registrado_en_ticketera: bool = False
 
 

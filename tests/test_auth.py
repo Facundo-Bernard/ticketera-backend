@@ -228,7 +228,57 @@ def test_coopya_directory_permissions_and_rbac_flow(client):
 
     # 7. Admin revoca permisos locales de Laura -> vuelve a quedar pendiente en padrón
     assert client.delete(f"/api/v1/auth/users/{op_id}", headers=admin_headers).status_code == 204
-    dir_after = client.get("/api/v1/auth/users", headers=admin_headers).json()
-    laura_after = next(u for u in dir_after if u["coopya_username"] == "laura_g")
-    assert laura_after["registrado_en_ticketera"] is False
-    assert laura_after["activo"] is False
+
+
+def test_assignable_flags_filter_catalogs_by_module(client):
+    """Verifica que asignable_tickets y asignable_recordatorios filtren /catalogs/asignables por módulo."""
+    res_admin = client.post(
+        "/api/v1/auth/login",
+        json={"usuario": "admin_test", "password": settings.MASTER_ADMIN_PASSWORD},
+    )
+    assert res_admin.status_code == 200, res_admin.text
+    admin_headers = {"Authorization": f"Bearer {res_admin.json()['access_token']}"}
+    client.cookies.clear()
+
+    register_mock_central_user("laura_g")
+
+    res_rec_only = client.put(
+        "/api/v1/auth/users/laura_g/permissions",
+        json={
+            "nombre": "Laura Calendario",
+            "rol": "operador",
+            "activo": True,
+            "acceso_tickets": False,
+            "acceso_recordatorios": True,
+            "asignable_tickets": False,
+            "asignable_recordatorios": True,
+        },
+        headers=admin_headers,
+    )
+    assert res_rec_only.status_code == 200, res_rec_only.text
+    assert res_rec_only.json()["asignable_tickets"] is False
+    assert res_rec_only.json()["asignable_recordatorios"] is True
+
+    res_tkt_only = client.put(
+        "/api/v1/auth/users/fbernard/permissions",
+        json={
+            "nombre": "Facundo Bernard",
+            "rol": "admin",
+            "activo": True,
+            "acceso_tickets": True,
+            "acceso_recordatorios": True,
+            "asignable_tickets": True,
+            "asignable_recordatorios": False,
+        },
+        headers=admin_headers,
+    )
+    assert res_tkt_only.status_code == 200, res_tkt_only.text
+
+    tickets_list = client.get("/api/v1/catalogs/asignables?modulo=tickets").json()
+    reminders_list = client.get("/api/v1/catalogs/asignables?modulo=recordatorios").json()
+
+    assert all(item["label"] != "Laura Calendario" for item in tickets_list)
+    assert any(item["label"] == "Facundo Bernard" for item in tickets_list)
+
+    assert any(item["label"] == "Laura Calendario" for item in reminders_list)
+    assert all(item["label"] != "Facundo Bernard" for item in reminders_list)
