@@ -182,7 +182,7 @@ async def get_tickets(
     asignar: Optional[str] = Query(None, description="Filtrar por tecnico/usuario asignado (busqueda parcial)"),
     columna: Optional[int] = Query(None, ge=1, description="Filtrar por ID numérico de la columna"),
     leido: Optional[bool] = Query(None, description="Filtrar por leido (true/false)"),
-    q: Optional[str] = Query(None, description="Busqueda libre por titulo o descripcion"),
+    q: Optional[str] = Query(None, description="Busqueda libre por ID (identificador), titulo o descripcion"),
     incluir_resueltos: bool = Query(False, description="Incluir tickets resueltos/cerrados. False por defecto (tablero activo)."),
     skip: int = Query(0, ge=0, description="Registros a omitir (offset)"),
     limit: int = Query(50, ge=1, le=200, description="Limite de registros por pagina"),

@@ -255,12 +255,22 @@ def test_ticket_filters(client):
     assert len(tickets_col2) >= 1
     assert all(t["columna"] == 2 for t in tickets_col2)
 
-    # 6. Búsqueda libre (q)
+    # 6. Búsqueda libre (q): descripción, identificador completo y numérico
     res_q = client.get("/api/v1/tickets/?q=impresora", headers=headers)
     assert res_q.status_code == 200
     items_q = res_q.json()["items"]
     assert len(items_q) >= 1
     assert any("impresora" in t["descripcion"].lower() for t in items_q)
+
+    target_ident = res1.json()["identificador"]
+    res_q_id = client.get(f"/api/v1/tickets/?q={target_ident.lower()}", headers=headers)
+    assert res_q_id.status_code == 200
+    assert any(t["identificador"] == target_ident for t in res_q_id.json()["items"])
+
+    numeric_part = target_ident.split("-")[-1]
+    res_q_num = client.get(f"/api/v1/tickets/?q={numeric_part}", headers=headers)
+    assert res_q_num.status_code == 200
+    assert any(t["identificador"] == target_ident for t in res_q_num.json()["items"])
 
 
 def test_catalog_endpoints(client):

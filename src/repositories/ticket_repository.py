@@ -38,10 +38,11 @@ class TicketRepository(BaseRepository[Ticket, TicketCreate, TicketUpdate]):
                 pattern = "|".join(terms)
                 query["asignar"] = {"$regex": pattern, "$options": "i"}
 
-        # Filtro de busqueda libre por titulo o descripcion (escapado contra ReDoS)
+        # Filtro de busqueda libre por identificador, titulo o descripcion (escapado contra ReDoS)
         if filters.get("q"):
             safe_q = re.escape(str(filters["q"]).strip())
             query["$or"] = [
+                {"identificador": {"$regex": safe_q, "$options": "i"}},
                 {"titulo": {"$regex": safe_q, "$options": "i"}},
                 {"descripcion": {"$regex": safe_q, "$options": "i"}},
             ]
