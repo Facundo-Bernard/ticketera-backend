@@ -70,6 +70,14 @@ def test_admin_column_crud_dynamic_ticket_and_delete_guard(client: TestClient):
     ticket_id = ticket_res.json()["id"]
     assert ticket_res.json()["columna"] == col_id
 
+    # 2b. Listar tickets filtrando por columna dinámica > 4 -> 200 (regresión le=4)
+    list_res = client.get(
+        f"/api/v1/tickets/?columna={col_id}",
+        headers=admin_headers,
+    )
+    assert list_res.status_code == 200, list_res.text
+    assert any(t["id"] == ticket_id for t in list_res.json()["items"])
+
     # 3. Intentar eliminar la columna mientras tiene un ticket -> 409 Conflict
     blocked_del = client.delete(f"/api/v1/columns/{col_id}", headers=admin_headers)
     assert blocked_del.status_code == 409
